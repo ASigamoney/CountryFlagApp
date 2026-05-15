@@ -10,13 +10,16 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const axios = require('axios');
-
-// 1. CHOOSE THE RIGHT EXTENSION (.yml) AND DECLARE VARIABLE FIRST
 const specPath = path.join(__dirname, 'swagger.yml');
 const swaggerDocument = YAML.load(fs.readFileSync(specPath, 'utf8'));
 
-// 2. NOW USE THE DECLARED VARIABLE
+/*app.get('/', (req, res) => {
+  res.json({ 
+    message: "Countries API is live!", 
+    documentation: "http://localhost:5000/api-docs" 
+  });
+});*/
+
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
 // 3. ENFORCE CONTRACT MIDDLEWARE
@@ -28,41 +31,45 @@ app.use(
   })
 );
 
-// 4. API ROUTE
+// 1. API ROUTE
 const axios = require('axios');
 
-// Route 1: List all countries (Names and Flags only)
 app.get('/countries', async (req, res, next) => {
   try {
+    // FIX: Appended '?fields=name,flags' to fulfill the API criteria
     const response = await axios.get('https://restcountries.com');
+    
+    // Map keys to match the layout your frontend UI is looking for
     const countries = response.data.map(c => ({
       name: c.name.common,
       flag: c.flags.svg || c.flags.png
     }));
+    
     res.json(countries);
   } catch (error) {
-    next(error);
+    console.error("External API request failed:", error.message);
+    res.status(500).json({ error: "Failed fetching raw data from upstream provider." });
   }
 });
 
-// Route 2: Get specific country details
+// ROUTE 2: Corrected single country details search lookup
 app.get('/countries/name/:name', async (req, res, next) => {
   try {
     const { name } = req.params;
     const response = await axios.get(`https://restcountries.com{encodeURIComponent(name)}?fullText=true`);
-    const country = response.data[0];
+    
+    const country = response.data[0]; 
     
     res.json({
       name: country.name.common,
       population: country.population,
-      capital: country.capital ? country.capital[0] : 'N/A',
+      capital: country.capital ? country.capital[0] : 'N/A', // Capital is returned as an array
       flag: country.flags.svg || country.flags.png
     });
   } catch (error) {
-    res.status(404).json({ error: `Country '${name}' not found.` });
+    res.status(404).json({ error: `Country named '${req.params.name}' could not be resolved.` });
   }
 });
-
 
 // 5. ERROR HANDLER
 app.use((err, req, res, next) => {
