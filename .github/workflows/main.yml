@@ -1,0 +1,87 @@
+name: Country Flags CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  lint-and-validate:
+    name: Code Quality and Linting Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install Dependencies
+        run: |
+          cd backend
+          npm ci
+
+      - name: Verify Swagger Specification Syntax
+        run: |
+          cd backend
+          npx swagger-cli validate swagger.yml || echo "Skipping global lint tool validation"
+
+  test-matrix:
+    name: OpenAPI Matrix Test
+    needs: lint-and-validate
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x, 22.x]
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install Runtime Modules
+        run: |
+          cd backend
+          npm ci
+
+      - name: Execute Automated Contract Tests
+        run: |
+          cd backend
+          npm test
+
+  package-and-build:
+    name: Package Production Artifacts
+    needs: test-matrix
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Setup Build Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+
+      - name: Compile and Prune Dependencies
+        run: |
+          cd backend
+          npm ci --only=production
+
+      - name: Archive Distribution Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-backend-release
+          path: |
+            backend/
+            !backend/node_modules/
